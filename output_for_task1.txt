@@ -1,0 +1,116 @@
+=== CLOUDSYNC DATA QUALITY ASSESSMENT ===
+
+Dataset loaded: 7043 records, 21 columns
+Columns: ['customerID', 'gender', 'SeniorCitizen', 'Partner', 'Dependents', 'tenure', 'PhoneService', 'MultipleLines', 'InternetService', 'OnlineSecurity', 'OnlineBackup', 'DeviceProtection', 'TechSupport', 'StreamingTV', 'StreamingMovies', 'Contract', 'PaperlessBilling', 'PaymentMethod', 'MonthlyCharges', 'TotalCharges', 'Churn']
+
+First few records:
+customerID gender  SeniorCitizen Partner Dependents  tenure PhoneService    MultipleLines InternetService OnlineSecurity OnlineBackup DeviceProtection TechSupport StreamingTV StreamingMovies       Contract PaperlessBilling    PaymentMethod  MonthlyCharges TotalCharges Churn
+7590-VHVEG Female              0     Yes         No       1           No No phone service             DSL             No          Yes               No          No          No              No Month-to-month              Yes Electronic check           29.85        29.85    No
+5575-GNVDE   Male              0      No         No      34          Yes               No             DSL            Yes           No              Yes          No          No              No       One year               No     Mailed check           56.95       1889.5    No
+3668-QPYBK   Male              0      No         No       2          Yes               No             DSL            Yes          Yes               No          No          No              No Month-to-month              Yes     Mailed check           53.85       108.15   Yes
+
+1. MISSING VALUES ANALYSIS:
+--------------------------------------------------
+TotalCharges        :   11 records (0.16%)
+
+Total missing values across all columns: 11
+
++----------------------+---------------+---------------+-------------------+
+| Column               | Total_Records | Missing_Count | Missing_Percentage|
++----------------------+---------------+---------------+-------------------+
+| customerID           |     7043      |       0       |       0.00       |
+| gender               |     7043      |       0       |       0.00       |
+| SeniorCitizen        |     7043      |       0       |       0.00       |
+| Partner              |     7043      |       0       |       0.00       |
+| Dependents           |     7043      |       0       |       0.00       |
+| tenure               |     7043      |       0       |       0.00       |
+| PhoneService         |     7043      |       0       |       0.00       |
+| MultipleLines        |     7043      |       0       |       0.00       |
+| InternetService      |     7043      |       0       |       0.00       |
+| OnlineSecurity       |     7043      |       0       |       0.00       |
+| OnlineBackup         |     7043      |       0       |       0.00       |
+| DeviceProtection     |     7043      |       0       |       0.00       |
+| TechSupport          |     7043      |       0       |       0.00       |
+| StreamingTV          |     7043      |       0       |       0.00       |
+| StreamingMovies      |     7043      |       0       |       0.00       |
+| Contract             |     7043      |       0       |       0.00       |
+| PaperlessBilling     |     7043      |       0       |       0.00       |
+| PaymentMethod        |     7043      |       0       |       0.00       |
+| MonthlyCharges       |     7043      |       0       |       0.00       |
+| TotalCharges         |     7043      |      11       |       0.16       |
+| Churn                |     7043      |       0       |       0.00       |
++----------------------+---------------+---------------+-------------------+
+
+2. TOTALCHARGES CALCULATION VALIDATION:
+--------------------------------------------------
+Missing TotalCharges: 11 records
+Records analyzed: 7032
+Correct calculations: 732 (10.41%)
+Incorrect calculations: 6300 (89.59%)
+
+Error breakdown:
+Minor errors (<$10): 1097
+Moderate errors ($10-$100): 4330
+Major errors (>$100): 873
+
+Sample calculation errors:
++--------------+---------------+---------------+---------------+
+| CustomerID   | ExpectedTotal | TotalCharges  | Difference    |
++--------------+---------------+---------------+---------------+
+| 5575-GNVDE   | $      1936.30 | $    1889.50 | $      46.80 |
+| 7795-CFOCW   | $      1903.50 | $    1840.75 | $      62.75 |
+| 9237-HQITU   | $       141.40 | $     151.65 | $      10.25 |
+| 9305-CDSKC   | $       797.20 | $     820.50 | $      23.30 |
+| 1452-KIOVK   | $      1960.20 | $    1949.40 | $      10.80 |
+| 6713-OKOMC   | $       297.50 | $     301.90 | $       4.40 |
+| 7892-POOKP   | $      2934.40 | $    3046.05 | $     111.65 |
+| 6388-TABGU   | $      3481.30 | $    3487.95 | $       6.65 |
+| 9763-GRSKD   | $       649.35 | $     587.45 | $      61.90 |
+| 7469-LKBCI   | $       303.20 | $     326.80 | $      23.60 |
++--------------+---------------+---------------+---------------+
+
+3. DUPLICATE RECORDS CHECK:
+--------------------------------------------------
+Total customer records: 7043
+Unique customer IDs: 7043
+Duplicate records: 0
+
+4. NUMERICAL RANGE VALIDATION:
+--------------------------------------------------
+MonthlyCharges: $18.25 - $118.75
+Tenure: 0 - 72 months
+SeniorCitizen: 0 - 1
+
+Unreasonable values found:
+Invalid MonthlyCharges: 0
+Invalid Tenure: 0
+Invalid SeniorCitizen: 0
+
+5. CATEGORICAL DATA VALIDATION:
+--------------------------------------------------
+✓ gender: All values as expected
+✓ Partner: All values as expected
+✓ Dependents: All values as expected
+✓ PhoneService: All values as expected
+✓ PaperlessBilling: All values as expected
+✓ Churn: All values as expected
+
+Categorical validation issues: 0
+
+6. FEATURE DEPENDENCY VALIDATION:
+--------------------------------------------------
+Feature dependency errors found: 0
+✓ All feature dependencies are logically consistent
+
+============================================================
+DATA QUALITY ASSESSMENT SUMMARY
+============================================================
+Dataset Size: 7043 records, 21 columns
+Missing TotalCharges: 11 (0.16%)
+Duplicate Records: 0
+TotalCharges Calculation Accuracy: 10.41%
+
+Overall Data Quality Score: 28.3/100
+  CRITICAL: Major data quality issues require immediate attention
+
+Analysis complete. Results exported to outputs/output_for_task1.txt

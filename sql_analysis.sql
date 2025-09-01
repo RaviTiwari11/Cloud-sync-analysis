@@ -1,0 +1,615 @@
+-- ========================================
+-- TASK 1: DATA QUALITY ASSESSMENT & EXPLORATION
+-- CloudSync Analytics Platform - Customer Churn Data
+-- ========================================
+
+-- 1. COMPREHENSIVE MISSING VALUES ANALYSIS
+-- Check for missing values across all critical columns
+SELECT 
+    'customerID' as column_name,
+    COUNT(*) as total_records,
+    SUM(CASE WHEN customerID IS NULL OR customerID = '' THEN 1 ELSE 0 END) as missing_count,
+    ROUND(SUM(CASE WHEN customerID IS NULL OR customerID = '' THEN 1 ELSE 0 END) * 100.0 / COUNT(*), 2) as missing_percentage
+FROM telco_churn
+UNION ALL
+SELECT 
+    'TotalCharges',
+    COUNT(*),
+    SUM(CASE WHEN TotalCharges = ' ' OR TotalCharges = '' OR TotalCharges IS NULL THEN 1 ELSE 0 END),
+    ROUND(SUM(CASE WHEN TotalCharges = ' ' OR TotalCharges = '' OR TotalCharges IS NULL THEN 1 ELSE 0 END) * 100.0 / COUNT(*), 2)
+FROM telco_churn
+UNION ALL
+SELECT 
+    'MonthlyCharges',
+    COUNT(*),
+    SUM(CASE WHEN MonthlyCharges IS NULL OR MonthlyCharges = '' THEN 1 ELSE 0 END),
+    ROUND(SUM(CASE WHEN MonthlyCharges IS NULL OR MonthlyCharges = '' THEN 1 ELSE 0 END) * 100.0 / COUNT(*), 2)
+FROM telco_churn
+UNION ALL
+SELECT 
+    'tenure',
+    COUNT(*),
+    SUM(CASE WHEN tenure IS NULL THEN 1 ELSE 0 END),
+    ROUND(SUM(CASE WHEN tenure IS NULL THEN 1 ELSE 0 END) * 100.0 / COUNT(*), 2)
+FROM telco_churn;
+
+-- RESULT: Only TotalCharges has missing values (11 records, 0.16%)
+
+-- 2. INVESTIGATE TotalCharges MISSING VALUE PATTERN
+-- Identify characteristics of records with missing TotalCharges
+SELECT 
+    customerID,
+    tenure,
+    MonthlyCharges,
+    TotalCharges,
+    Contract,
+    Churn,
+    gender,
+    SeniorCitizen
+FROM telco_churn 
+WHERE TotalCharges = ' ' OR TotalCharges = '' OR TotalCharges IS NULL
+ORDER BY MonthlyCharges DESC;
+
+-- FINDING: All 11 missing TotalCharges records have tenure = 0 (new customers)
+
+-- 3. BUSINESS LOGIC VALIDATION
+-- For new customers (tenure = 0), TotalCharges should equal MonthlyCharges
+SELECT 
+    COUNT(*) as new_customers_total,
+    SUM(CASE WHEN TotalCharges = ' ' OR TotalCharges = '' THEN 1 ELSE 0 END) as missing_total_charges,
+    AVG(CAST(MonthlyCharges AS DECIMAL(10,2))) as avg_monthly_charges
+FROM telco_churn 
+WHERE tenure = 0;
+
+-- FINDING: 11 out of 11 new customers have missing TotalCharges
+
+-- 4. CHECK FOR DUPLICATE CUSTOMER RECORDS
+SELECT 
+    customerID, 
+    COUNT(*) as record_count
+FROM telco_churn
+GROUP BY customerID
+HAVING COUNT(*) > 1
+ORDER BY record_count DESC;
+
+-- RESULT: No duplicate customer records found
+
+-- 5. DATA TYPE AND RANGE VALIDATION
+-- Check numerical field ranges for outliers
+SELECT 
+    'MonthlyCharges' as field_name,
+    COUNT(*) as total_records,
+    MIN(CAST(MonthlyCharges AS DECIMAL(10,2))) as min_value,
+    MAX(CAST(MonthlyCharges AS DECIMAL(10,2))) as max_value,
+    AVG(CAST(MonthlyCharges AS DECIMAL(10,2))) as avg_value,
+    SUM(CASE WHEN CAST(MonthlyCharges AS DECIMAL(10,2)) <= 0 THEN 1 ELSE 0 END) as negative_or_zero_count
+FROM telco_churn
+UNION ALL
+SELECT 
+    'tenure',
+    COUNT(*),
+    MIN(tenure),
+    MAX(tenure),
+    AVG(CAST(tenure AS DECIMAL(10,2))),
+    SUM(CASE WHEN tenure < 0 THEN 1 ELSE 0 END)
+FROM telco_churn
+UNION ALL
+SELECT 
+    'SeniorCitizen',
+    COUNT(*),
+    MIN(SeniorCitizen),
+    MAX(SeniorCitizen),
+    AVG(CAST(SeniorCitizen AS DECIMAL(10,2))),
+    SUM(CASE WHEN SeniorCitizen NOT IN (0, 1) THEN 1 ELSE 0 END)
+FROM telco_churn;
+
+-- 6. CATEGORICAL DATA VALIDATION
+-- Check for unexpected values in key categorical fields
+SELECT 
+    'gender' as field_name,
+    gender as value,
+    COUNT(*) as frequency
+FROM telco_churn 
+GROUP BY gender
+UNION ALL
+SELECT 
+    'Churn',
+    Churn,
+    COUNT(*)
+FROM telco_churn 
+GROUP BY Churn
+UNION ALL
+SELECT 
+    'Contract',
+    Contract,
+    COUNT(*)
+FROM telco_churn 
+GROUP BY Contract
+ORDER BY field_name, frequency DESC;
+
+-- 7. FEATURE DEPENDENCY VALIDATION
+-- Check logical consistency between PhoneService and MultipleLines
+SELECT 
+    PhoneService,
+    MultipleLines,
+    COUNT(*) as count
+FROM telco_churn
+GROUP BY PhoneService, MultipleLines
+ORDER BY PhoneService, MultipleLines;
+
+-- Check logical consistency between InternetService and internet-dependent features
+SELECT 
+    InternetService,
+    OnlineSecurity,
+    COUNT(*) as count
+FROM telco_churn
+WHERE InternetService = 'No' AND OnlineSecurity != 'No internet service'
+GROUP BY InternetService, OnlineSecurity;
+
+-- FINDING: All feature dependencies are logically consistent
+
+-- 8. CHURN DISTRIBUTION ANALYSIS
+-- Basic churn rate calculation for context
+SELECT 
+    Churn,
+    COUNT(*) as customer_count,
+    ROUND(COUNT(*) * 100.0 / (SELECT COUNT(*) FROM telco_churn), 2) as percentage
+FROM telco_churn
+GROUP BY Churn;
+
+-- 9. CRITICAL: VALIDATE TOTALCHARGES CALCULATION
+-- Business Logic: TotalCharges should equal MonthlyCharges * tenure
+-- This reveals the major data quality issue
+SELECT 
+    customerID,
+    tenure,
+    MonthlyCharges,
+    CAST(TotalCharges AS DECIMAL(10,2)) as TotalCharges_actual,
+    ROUND(MonthlyCharges * tenure, 2) as TotalCharges_expected,
+    ROUND(CAST(TotalCharges AS DECIMAL(10,2)) - (MonthlyCharges * tenure), 2) as difference,
+    CASE 
+        WHEN ABS(CAST(TotalCharges AS DECIMAL(10,2)) - (MonthlyCharges * tenure)) < 1 THEN 'Correct'
+        WHEN ABS(CAST(TotalCharges AS DECIMAL(10,2)) - (MonthlyCharges * tenure)) < 10 THEN 'Minor Error'
+        WHEN ABS(CAST(TotalCharges AS DECIMAL(10,2)) - (MonthlyCharges * tenure)) <= 100 THEN 'Moderate Error'
+        ELSE 'Major Error'
+    END as error_category
+FROM telco_churn
+WHERE TotalCharges != ' ' 
+  AND TotalCharges != ''
+ORDER BY ABS(CAST(TotalCharges AS DECIMAL(10,2)) - (MonthlyCharges * tenure)) DESC
+LIMIT 20;
+
+-- 9b. CALCULATION ERROR SUMMARY
+SELECT 
+    CASE 
+        WHEN ABS(CAST(TotalCharges AS DECIMAL(10,2)) - (MonthlyCharges * tenure)) < 1 THEN 'Correct'
+        WHEN ABS(CAST(TotalCharges AS DECIMAL(10,2)) - (MonthlyCharges * tenure)) < 10 THEN 'Minor Error'
+        WHEN ABS(CAST(TotalCharges AS DECIMAL(10,2)) - (MonthlyCharges * tenure)) <= 100 THEN 'Moderate Error'
+        ELSE 'Major Error'
+    END as error_category,
+    COUNT(*) as record_count,
+    ROUND(COUNT(*) * 100.0 / (SELECT COUNT(*) FROM telco_churn WHERE TotalCharges != ' '), 2) as percentage
+FROM telco_churn
+WHERE TotalCharges != ' ' 
+  AND TotalCharges != ''
+GROUP BY CASE 
+    WHEN ABS(CAST(TotalCharges AS DECIMAL(10,2)) - (MonthlyCharges * tenure)) < 1 THEN 'Correct'
+    WHEN ABS(CAST(TotalCharges AS DECIMAL(10,2)) - (MonthlyCharges * tenure)) < 10 THEN 'Minor Error'
+    WHEN ABS(CAST(TotalCharges AS DECIMAL(10,2)) - (MonthlyCharges * tenure)) <= 100 THEN 'Moderate Error'
+    ELSE 'Major Error'
+END
+ORDER BY record_count DESC;
+
+-- 10. COMPREHENSIVE DATA QUALITY SCORECARD
+SELECT 
+    'Data Quality Summary' as metric_category,
+    'Total Records' as metric_name,
+    CAST(COUNT(*) AS VARCHAR(20)) as metric_value
+FROM telco_churn
+UNION ALL
+SELECT 
+    'Data Quality Summary',
+    'Missing TotalCharges',
+    CAST(SUM(CASE WHEN TotalCharges = ' ' OR TotalCharges = '' THEN 1 ELSE 0 END) AS VARCHAR(20))
+FROM telco_churn
+UNION ALL
+SELECT 
+    'Data Quality Summary',
+    'Correct TotalCharges Calculations',
+    CAST(SUM(CASE WHEN TotalCharges != ' ' AND TotalCharges != '' AND 
+        ABS(CAST(TotalCharges AS DECIMAL(10,2)) - (MonthlyCharges * tenure)) < 1 
+        THEN 1 ELSE 0 END) AS VARCHAR(20))
+FROM telco_churn
+UNION ALL
+SELECT 
+    'Data Quality Summary',
+    'Incorrect TotalCharges Calculations', 
+    CAST(SUM(CASE WHEN TotalCharges != ' ' AND TotalCharges != '' AND 
+        ABS(CAST(TotalCharges AS DECIMAL(10,2)) - (MonthlyCharges * tenure)) >= 1 
+        THEN 1 ELSE 0 END) AS VARCHAR(20))
+FROM telco_churn
+UNION ALL
+SELECT 
+    'Data Quality Summary',
+    'Calculation Accuracy %',
+    CAST(ROUND(
+        SUM(CASE WHEN TotalCharges != ' ' AND TotalCharges != '' AND 
+            ABS(CAST(TotalCharges AS DECIMAL(10,2)) - (MonthlyCharges * tenure)) < 1 
+            THEN 1 ELSE 0 END) * 100.0 / 
+        SUM(CASE WHEN TotalCharges != ' ' AND TotalCharges != '' THEN 1 ELSE 0 END), 2
+    ) AS VARCHAR(20))
+FROM telco_churn;
+
+-- ========================================
+-- END OF TASK 1 QUERIES
+-- ========================================
+-- ========================================
+-- TASK 2: SQL ANALYSIS & BUSINESS INSIGHTS
+-- CloudSync Analytics Platform - Churn Analysis
+-- Objective: Analyze customer behavior patterns and identify churn drivers
+-- ========================================
+
+-- ===========================================
+-- 1. COHORT ANALYSIS - CUSTOMER TENURE GROUPS
+-- ===========================================
+
+-- 1a. Basic Cohort Retention Analysis
+WITH customer_cohorts AS (
+    SELECT
+        customerID,
+        CASE
+            WHEN tenure <= 12 THEN '0-12 months'
+            WHEN tenure <= 24 THEN '13-24 months'
+            ELSE '24+ months'
+        END as tenure_cohort,
+        tenure,
+        MonthlyCharges,
+        Contract,
+        CASE WHEN Churn = 'Yes' THEN 1 ELSE 0 END as churned,
+        CASE WHEN Churn = 'No' THEN 1 ELSE 0 END as retained
+    FROM telco_churn
+)
+SELECT 
+    tenure_cohort,
+    COUNT(*) as total_customers,
+    SUM(churned) as churned_customers,
+    SUM(retained) as retained_customers,
+    ROUND(SUM(churned) * 100.0 / COUNT(*), 2) as churn_rate_pct,
+    ROUND(SUM(retained) * 100.0 / COUNT(*), 2) as retention_rate_pct,
+    ROUND(AVG(MonthlyCharges), 2) as avg_monthly_charges,
+    ROUND(AVG(tenure), 1) as avg_tenure_months
+FROM customer_cohorts
+GROUP BY tenure_cohort
+ORDER BY 
+    CASE tenure_cohort 
+        WHEN '0-12 months' THEN 1
+        WHEN '13-24 months' THEN 2
+        WHEN '24+ months' THEN 3
+    END;
+
+-- 1b. Detailed Cohort Analysis by Contract Type
+WITH cohort_contract AS (
+    SELECT
+        CASE
+            WHEN tenure <= 12 THEN '0-12 months'
+            WHEN tenure <= 24 THEN '13-24 months'
+            ELSE '24+ months'
+        END as tenure_cohort,
+        Contract,
+        CASE WHEN Churn = 'Yes' THEN 1 ELSE 0 END as churned
+    FROM telco_churn
+)
+SELECT 
+    tenure_cohort,
+    Contract,
+    COUNT(*) as customers,
+    SUM(churned) as churned,
+    ROUND(SUM(churned) * 100.0 / COUNT(*), 2) as churn_rate_pct
+FROM cohort_contract
+GROUP BY tenure_cohort, Contract
+ORDER BY tenure_cohort, churn_rate_pct DESC;
+
+-- 1c. Revenue Impact by Cohort
+WITH cohort_revenue AS (
+    SELECT
+        CASE
+            WHEN tenure <= 12 THEN '0-12 months'
+            WHEN tenure <= 24 THEN '13-24 months'
+            ELSE '24+ months'
+        END as tenure_cohort,
+        MonthlyCharges,
+        CASE 
+            WHEN TotalCharges = ' ' OR TotalCharges = '' THEN 0
+            ELSE CAST(TotalCharges AS DECIMAL(10,2))
+        END as total_charges,
+        CASE WHEN Churn = 'Yes' THEN 1 ELSE 0 END as churned
+    FROM telco_churn
+)
+SELECT 
+    tenure_cohort,
+    COUNT(*) as customers,
+    ROUND(SUM(total_charges), 2) as total_revenue,
+    ROUND(SUM(CASE WHEN churned = 1 THEN total_charges ELSE 0 END), 2) as churned_revenue,
+    ROUND(SUM(CASE WHEN churned = 1 THEN total_charges ELSE 0 END) * 100.0 / SUM(total_charges), 2) as churned_revenue_pct,
+    ROUND(AVG(total_charges), 2) as avg_customer_value
+FROM cohort_revenue
+GROUP BY tenure_cohort
+ORDER BY 
+    CASE tenure_cohort 
+        WHEN '0-12 months' THEN 1
+        WHEN '13-24 months' THEN 2
+        WHEN '24+ months' THEN 3
+    END;
+
+-- ===========================================
+-- 2. FEATURE USAGE ANALYSIS - SERVICE ADOPTION
+-- ===========================================
+
+-- 2a. Core Service Features and Churn Correlation
+SELECT 
+    'PhoneService' as feature_name,
+    PhoneService as feature_value,
+    COUNT(*) as total_customers,
+    SUM(CASE WHEN Churn = 'Yes' THEN 1 ELSE 0 END) as churned_customers,
+    ROUND(SUM(CASE WHEN Churn = 'Yes' THEN 1 ELSE 0 END) * 100.0 / COUNT(*), 2) as churn_rate_pct
+FROM telco_churn
+GROUP BY PhoneService
+UNION ALL
+SELECT 
+    'InternetService',
+    InternetService,
+    COUNT(*),
+    SUM(CASE WHEN Churn = 'Yes' THEN 1 ELSE 0 END),
+    ROUND(SUM(CASE WHEN Churn = 'Yes' THEN 1 ELSE 0 END) * 100.0 / COUNT(*), 2)
+FROM telco_churn
+GROUP BY InternetService
+UNION ALL
+SELECT 
+    'MultipleLines',
+    MultipleLines,
+    COUNT(*),
+    SUM(CASE WHEN Churn = 'Yes' THEN 1 ELSE 0 END),
+    ROUND(SUM(CASE WHEN Churn = 'Yes' THEN 1 ELSE 0 END) * 100.0 / COUNT(*), 2)
+FROM telco_churn
+GROUP BY MultipleLines
+ORDER BY feature_name, churn_rate_pct DESC;
+
+-- 2b. Premium Features and Retention
+SELECT 
+    'OnlineSecurity' as premium_feature,
+    OnlineSecurity as feature_status,
+    COUNT(*) as customers,
+    SUM(CASE WHEN Churn = 'Yes' THEN 1 ELSE 0 END) as churned,
+    ROUND(SUM(CASE WHEN Churn = 'Yes' THEN 1 ELSE 0 END) * 100.0 / COUNT(*), 2) as churn_rate_pct,
+    ROUND(AVG(MonthlyCharges), 2) as avg_monthly_charges
+FROM telco_churn
+GROUP BY OnlineSecurity
+UNION ALL
+SELECT 
+    'TechSupport',
+    TechSupport,
+    COUNT(*),
+    SUM(CASE WHEN Churn = 'Yes' THEN 1 ELSE 0 END),
+    ROUND(SUM(CASE WHEN Churn = 'Yes' THEN 1 ELSE 0 END) * 100.0 / COUNT(*), 2),
+    ROUND(AVG(MonthlyCharges), 2)
+FROM telco_churn
+GROUP BY TechSupport
+UNION ALL
+SELECT 
+    'OnlineBackup',
+    OnlineBackup,
+    COUNT(*),
+    SUM(CASE WHEN Churn = 'Yes' THEN 1 ELSE 0 END),
+    ROUND(SUM(CASE WHEN Churn = 'Yes' THEN 1 ELSE 0 END) * 100.0 / COUNT(*), 2),
+    ROUND(AVG(MonthlyCharges), 2)
+FROM telco_churn
+GROUP BY OnlineBackup
+ORDER BY premium_feature, churn_rate_pct;
+
+-- 2c. Feature Bundle Analysis
+WITH feature_adoption AS (
+    SELECT 
+        customerID,
+        CASE WHEN PhoneService = 'Yes' THEN 1 ELSE 0 END +
+        CASE WHEN InternetService != 'No' THEN 1 ELSE 0 END +
+        CASE WHEN OnlineSecurity = 'Yes' THEN 1 ELSE 0 END +
+        CASE WHEN OnlineBackup = 'Yes' THEN 1 ELSE 0 END +
+        CASE WHEN DeviceProtection = 'Yes' THEN 1 ELSE 0 END +
+        CASE WHEN TechSupport = 'Yes' THEN 1 ELSE 0 END +
+        CASE WHEN StreamingTV = 'Yes' THEN 1 ELSE 0 END +
+        CASE WHEN StreamingMovies = 'Yes' THEN 1 ELSE 0 END as total_features,
+        CASE WHEN Churn = 'Yes' THEN 1 ELSE 0 END as churned,
+        MonthlyCharges
+    FROM telco_churn
+)
+SELECT 
+    CASE 
+        WHEN total_features = 0 THEN 'No features'
+        WHEN total_features <= 2 THEN 'Low adoption (1-2)'
+        WHEN total_features <= 4 THEN 'Medium adoption (3-4)'
+        ELSE 'High adoption (5+)'
+    END as feature_adoption_level,
+    COUNT(*) as customers,
+    ROUND(AVG(total_features), 1) as avg_features,
+    SUM(churned) as churned_customers,
+    ROUND(SUM(churned) * 100.0 / COUNT(*), 2) as churn_rate_pct,
+    ROUND(AVG(MonthlyCharges), 2) as avg_monthly_charges
+FROM feature_adoption
+GROUP BY 
+    CASE 
+        WHEN total_features = 0 THEN 'No features'
+        WHEN total_features <= 2 THEN 'Low adoption (1-2)'
+        WHEN total_features <= 4 THEN 'Medium adoption (3-4)'
+        ELSE 'High adoption (5+)'
+    END
+ORDER BY avg_features;
+
+-- ===========================================
+-- 3. CHURN PATTERNS - CUSTOMER SEGMENTATION
+-- ===========================================
+
+-- 3a. Demographic-Based Churn Analysis
+SELECT 
+    'Gender' as segment_type,
+    gender as segment_value,
+    COUNT(*) as customers,
+    SUM(CASE WHEN Churn = 'Yes' THEN 1 ELSE 0 END) as churned,
+    ROUND(SUM(CASE WHEN Churn = 'Yes' THEN 1 ELSE 0 END) * 100.0 / COUNT(*), 2) as churn_rate_pct
+FROM telco_churn
+GROUP BY gender
+UNION ALL
+SELECT 
+    'SeniorCitizen',
+    CASE WHEN SeniorCitizen = 1 THEN 'Yes' ELSE 'No' END,
+    COUNT(*),
+    SUM(CASE WHEN Churn = 'Yes' THEN 1 ELSE 0 END),
+    ROUND(SUM(CASE WHEN Churn = 'Yes' THEN 1 ELSE 0 END) * 100.0 / COUNT(*), 2)
+FROM telco_churn
+GROUP BY SeniorCitizen
+UNION ALL
+SELECT 
+    'Partner',
+    Partner,
+    COUNT(*),
+    SUM(CASE WHEN Churn = 'Yes' THEN 1 ELSE 0 END),
+    ROUND(SUM(CASE WHEN Churn = 'Yes' THEN 1 ELSE 0 END) * 100.0 / COUNT(*), 2)
+FROM telco_churn
+GROUP BY Partner
+UNION ALL
+SELECT 
+    'Dependents',
+    Dependents,
+    COUNT(*),
+    SUM(CASE WHEN Churn = 'Yes' THEN 1 ELSE 0 END),
+    ROUND(SUM(CASE WHEN Churn = 'Yes' THEN 1 ELSE 0 END) * 100.0 / COUNT(*), 2)
+FROM telco_churn
+GROUP BY Dependents
+ORDER BY segment_type, churn_rate_pct DESC;
+
+-- 3b. Contract and Payment Pattern Analysis
+SELECT 
+    Contract,
+    PaymentMethod,
+    COUNT(*) as customers,
+    SUM(CASE WHEN Churn = 'Yes' THEN 1 ELSE 0 END) as churned,
+    ROUND(SUM(CASE WHEN Churn = 'Yes' THEN 1 ELSE 0 END) * 100.0 / COUNT(*), 2) as churn_rate_pct,
+    ROUND(AVG(MonthlyCharges), 2) as avg_monthly_charges,
+    ROUND(AVG(tenure), 1) as avg_tenure
+FROM telco_churn
+GROUP BY Contract, PaymentMethod
+ORDER BY churn_rate_pct DESC;
+
+-- 3c. High-Risk Customer Identification
+WITH risk_factors AS (
+    SELECT 
+        customerID,
+        MonthlyCharges,
+        tenure,
+        Contract,
+        PaymentMethod,
+        CASE WHEN Churn = 'Yes' THEN 1 ELSE 0 END as churned,
+        -- Calculate risk score
+        (CASE WHEN Contract = 'Month-to-month' THEN 3 ELSE 0 END +
+         CASE WHEN PaymentMethod = 'Electronic check' THEN 2 ELSE 0 END +
+         CASE WHEN tenure <= 12 THEN 2 ELSE 0 END +
+         CASE WHEN SeniorCitizen = 1 THEN 1 ELSE 0 END +
+         CASE WHEN Partner = 'No' THEN 1 ELSE 0 END +
+         CASE WHEN OnlineSecurity = 'No' AND InternetService != 'No' THEN 1 ELSE 0 END) as risk_score
+    FROM telco_churn
+)
+SELECT 
+    CASE 
+        WHEN risk_score >= 6 THEN 'High Risk (6+)'
+        WHEN risk_score >= 4 THEN 'Medium Risk (4-5)'
+        WHEN risk_score >= 2 THEN 'Low Risk (2-3)'
+        ELSE 'Very Low Risk (0-1)'
+    END as risk_category,
+    COUNT(*) as customers,
+    SUM(churned) as actual_churned,
+    ROUND(SUM(churned) * 100.0 / COUNT(*), 2) as actual_churn_rate,
+    ROUND(AVG(risk_score), 1) as avg_risk_score,
+    ROUND(AVG(MonthlyCharges), 2) as avg_monthly_charges
+FROM risk_factors
+GROUP BY 
+    CASE 
+        WHEN risk_score >= 6 THEN 'High Risk (6+)'
+        WHEN risk_score >= 4 THEN 'Medium Risk (4-5)'
+        WHEN risk_score >= 2 THEN 'Low Risk (2-3)'
+        ELSE 'Very Low Risk (0-1)'
+    END
+ORDER BY avg_risk_score DESC;
+
+-- 3d. Monthly Charges Impact on Churn
+WITH charge_segments AS (
+    SELECT 
+        customerID,
+        CASE 
+            WHEN MonthlyCharges <= 35 THEN 'Low ($0-35)'
+            WHEN MonthlyCharges <= 65 THEN 'Medium ($36-65)'
+            WHEN MonthlyCharges <= 90 THEN 'High ($66-90)'
+            ELSE 'Premium ($90+)'
+        END as charge_segment,
+        MonthlyCharges,
+        tenure,
+        CASE WHEN Churn = 'Yes' THEN 1 ELSE 0 END as churned
+    FROM telco_churn
+)
+SELECT 
+    charge_segment,
+    COUNT(*) as customers,
+    ROUND(AVG(MonthlyCharges), 2) as avg_monthly_charges,
+    ROUND(AVG(tenure), 1) as avg_tenure,
+    SUM(churned) as churned_customers,
+    ROUND(SUM(churned) * 100.0 / COUNT(*), 2) as churn_rate_pct
+FROM charge_segments
+GROUP BY charge_segment
+ORDER BY avg_monthly_charges;
+
+-- ===========================================
+-- 4. COMPREHENSIVE CHURN INSIGHTS SUMMARY
+-- ===========================================
+
+-- 4a. Top Churn Risk Factors Summary
+SELECT 
+    'Summary: Key Churn Drivers' as insight_category,
+    'Factor' as metric,
+    'Impact' as value
+UNION ALL
+SELECT 
+    'Contract Type',
+    'Month-to-month vs Long-term',
+    CONCAT(
+        (SELECT ROUND(SUM(CASE WHEN Churn = 'Yes' THEN 1 ELSE 0 END) * 100.0 / COUNT(*), 1) 
+         FROM telco_churn WHERE Contract = 'Month-to-month'), 
+        '% vs ', 
+        (SELECT ROUND(AVG(CASE WHEN Contract != 'Month-to-month' 
+                              THEN CASE WHEN Churn = 'Yes' THEN 100.0 ELSE 0 END 
+                              ELSE NULL END), 1) FROM telco_churn),
+        '% churn rate'
+    )
+UNION ALL
+SELECT 
+    'Customer Tenure',
+    'New vs Established',
+    CONCAT(
+        (SELECT ROUND(SUM(CASE WHEN Churn = 'Yes' THEN 1 ELSE 0 END) * 100.0 / COUNT(*), 1) 
+         FROM telco_churn WHERE tenure <= 12), 
+        '% vs ', 
+        (SELECT ROUND(SUM(CASE WHEN Churn = 'Yes' THEN 1 ELSE 0 END) * 100.0 / COUNT(*), 1) 
+         FROM telco_churn WHERE tenure > 24),
+        '% churn rate'
+    )
+UNION ALL
+SELECT 
+    'Feature Adoption',
+    'Low vs High Adoption',
+    'Feature usage inversely correlated with churn'
+UNION ALL
+SELECT 
+    'Payment Method',
+    'Electronic check highest risk',
+    'Payment friction increases churn probability';
+
+-- ========================================
+-- END OF TASK 2 SQL ANALYSIS
+-- ========================================
